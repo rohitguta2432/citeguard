@@ -123,3 +123,11 @@ CiteGuard is a drafting aid, not legal advice. Read the case before you file.
 ## Licence
 
 MIT
+
+---
+
+### 🤝 Work with me
+
+I'm an **AI Consultant · Forward Deployed Engineer** — I embed with teams and ship AI to production: agents, MCP integrations, and LLM features, with evals proving they work.
+
+**→ [rohitraj.tech/en/hire](https://rohitraj.tech/en/hire)**
