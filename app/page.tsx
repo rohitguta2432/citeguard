@@ -105,8 +105,8 @@ export default function Home() {
         <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-mist">
           Paste a brief. Every case citation is checked against the free
           CourtListener database, every quotation is matched against the real
-          opinion, and later cases that discuss overruling it are listed. No
-          account, no API key.
+          opinion. No account, no API key. Add a free CourtListener token and
+          later cases that discuss overruling it are listed too.
         </p>
       </header>
 
