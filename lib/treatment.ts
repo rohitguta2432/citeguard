@@ -21,6 +21,19 @@ const UA = "CiteGuard/0.1 (+https://github.com/rohitguta2432/citeguard)";
 const API = "https://www.courtlistener.com/api/rest/v4/search/";
 
 /**
+ * CourtListener closed its search API to anonymous callers: every request
+ * without credentials now answers 401. A free account token opens it again, so
+ * later history is the one check that needs one. Without a token nothing is
+ * sent at all - six refused requests would only burn the visitor's time.
+ */
+export const NEEDS_TOKEN =
+  "Later history needs a free CourtListener API token. Set COURTLISTENER_TOKEN and restart - not checked.";
+
+export function courtListenerToken(): string | null {
+  return process.env.COURTLISTENER_TOKEN?.trim() || null;
+}
+
+/**
  * Party names that identify nobody. "State v. Jones" would otherwise search for
  * the phrase "overruled State", which matches half the reporter.
  */
@@ -78,7 +91,10 @@ export function treatmentQuery(opinionId: string, names: string[]): string {
   return `cites:(${opinionId}) AND (${hits}) AND NOT (${noise})`;
 }
 
-export async function checkTreatment(c: VerifiedCitation): Promise<Treatment> {
+export async function checkTreatment(
+  c: VerifiedCitation,
+  token: string | null = courtListenerToken(),
+): Promise<Treatment> {
   const unchecked = (note: string): Treatment => ({
     status: "unchecked",
     discussing: 0,
@@ -88,6 +104,8 @@ export async function checkTreatment(c: VerifiedCitation): Promise<Treatment> {
 
   if (!c.opinionId || !c.resolvedCase)
     return unchecked("Only a case that resolved can be checked for later history.");
+
+  if (!token) return unchecked(NEEDS_TOKEN);
 
   const names = shortNames(c.resolvedCase);
   if (!names.length)
@@ -102,20 +120,22 @@ export async function checkTreatment(c: VerifiedCitation): Promise<Treatment> {
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: { "User-Agent": UA },
+      headers: { "User-Agent": UA, Authorization: `Token ${token}` },
       signal: AbortSignal.timeout(20000),
     });
   } catch {
     return unchecked("Could not reach CourtListener to check later history.");
   }
 
-  // Anonymous searches are rate limited. A refusal to answer is not evidence
-  // that a case is still good law, so it is reported as unchecked.
+  // A refusal to answer is not evidence that a case is still good law, so it
+  // is reported as unchecked, with the reason a reader can act on.
   if (!res.ok)
     return unchecked(
       res.status === 429
         ? "CourtListener rate limited the history check - not checked."
-        : `CourtListener answered ${res.status} - later history not checked.`,
+        : res.status === 401 || res.status === 403
+          ? "CourtListener rejected COURTLISTENER_TOKEN - later history not checked."
+          : `CourtListener answered ${res.status} - later history not checked.`,
     );
 
   const data = (await res.json()) as {
@@ -159,15 +179,16 @@ export async function checkTreatment(c: VerifiedCitation): Promise<Treatment> {
 }
 
 /**
- * Anonymous CourtListener search starts refusing after roughly a dozen quick
- * requests, so these run one at a time with a gap, and repeat citations to the
- * same case reuse the first answer.
+ * CourtListener throttles quick bursts of searches, so these run one at a time
+ * with a gap, and repeat citations to the same case reuse the first answer.
+ * With no token there is nothing to wait for: every case is answered at once.
  */
 export async function checkTreatmentAll(
   cites: VerifiedCitation[],
   onResult: (index: number, t: Treatment) => void,
 ): Promise<void> {
   const cache = new Map<string, Treatment>();
+  const token = courtListenerToken();
 
   for (let i = 0; i < cites.length; i++) {
     const c = cites[i];
@@ -179,9 +200,9 @@ export async function checkTreatmentAll(
       continue;
     }
 
-    const t = await checkTreatment(c);
+    const t = await checkTreatment(c, token);
     cache.set(c.opinionId, t);
     onResult(i, t);
-    await new Promise((r) => setTimeout(r, 1200));
+    if (token) await new Promise((r) => setTimeout(r, 1200));
   }
 }
